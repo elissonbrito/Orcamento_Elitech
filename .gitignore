@@ -1,0 +1,68 @@
+# ============================================================
+# Elitech · o que NUNCA vai para o GitHub
+# O sistema guarda dados reais de clientes (LGPD). Na dúvida, não suba.
+# ============================================================
+
+# ---------- dependências e build ----------
+node_modules/
+dist/
+dist-ssr/
+.vite/
+*.tsbuildinfo
+coverage/
+
+# ---------- segredos ----------
+# Só o modelo vazio (.env.example) pode ir para o repositório.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+.npmrc
+supabase/.temp/
+supabase/.branches/
+.supabase/
+
+# ---------- dados de clientes (LGPD) ----------
+# Backup completo do sistema (todos os clientes, orçamentos e contratos)
+backup-elitech-*.json
+*backup*.json
+# Exportação de dados de um titular (pedido LGPD)
+dados-titular-*.json
+# PDFs de orçamentos e contratos (têm nome, documento, endereço e assinatura)
+*.pdf
+amostras/
+# Planilhas e exportações do banco
+*.csv
+*.xlsx
+*.xls
+*.ods
+*.dump
+*.backup
+*.sql.gz
+# Pasta livre para guardar arquivos locais sem risco de subir
+privado/
+dados/
+
+# ---------- logs ----------
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ---------- sistema e editores ----------
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# ---------- configurações locais do Claude Code ----------
+.claude/settings.local.json

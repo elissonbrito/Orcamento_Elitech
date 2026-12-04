@@ -27,6 +27,20 @@ export interface Assinatura {
   userAgent?: string;
 }
 
+/**
+ * Registro feito pelo próprio banco no momento da assinatura (o navegador não consegue escrever).
+ * Contratos restaurados de backup não têm carimbo.
+ */
+export interface CarimboServidor {
+  assinadoNoServidorEm: string;
+  usuarioId: string;
+  papel: "dono" | "cliente" | null;
+  ip: string | null;
+  navegador: string | null;
+  /** SHA-256 do documento completo (conteúdo + assinatura) como foi gravado. */
+  hashDocumento: string;
+}
+
 export interface Parte {
   nome: string;
   documento: string;
@@ -54,6 +68,8 @@ export interface Contrato {
   geradoEm: string;
   assinatura?: Assinatura;
   cidadeForo: string;
+  /** Só no modo nuvem: preenchido pelo banco ao assinar. */
+  carimboServidor?: CarimboServidor;
 }
 
 export interface Pagamento {

@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
-import type { Autenticacao, Usuario } from "../application/portas";
+import type { Autenticacao, Papel, Usuario } from "../application/portas";
 import { ErroDeDominio } from "../domain/erros";
 
 /** Cria o cliente Supabase a partir do .env; devolve `null` se não estiver configurado (modo local). */
@@ -10,9 +10,15 @@ export function criarClienteSupabase(): SupabaseClient | null {
   return createClient(url, chave, { auth: { persistSession: true, autoRefreshToken: true } });
 }
 
-const paraUsuario = (u: User | null | undefined): Usuario | null => (u ? { id: u.id, email: u.email ?? "" } : null);
-
 export function criarAutenticacaoSupabase(db: SupabaseClient): Autenticacao {
+  /** O papel vem do banco (função meu_papel), nunca da tela. Na dúvida, sem acesso. */
+  const paraUsuario = async (u: User | null | undefined): Promise<Usuario | null> => {
+    if (!u) return null;
+    const { data, error } = await db.rpc("meu_papel");
+    const papel: Papel | null = !error && (data === "dono" || data === "cliente") ? data : null;
+    return { id: u.id, email: u.email ?? "", papel };
+  };
+
   return {
     async usuarioAtual() {
       const { data } = await db.auth.getSession();
@@ -28,14 +34,23 @@ export function criarAutenticacaoSupabase(db: SupabaseClient): Autenticacao {
             : "Não foi possível entrar. Verifique a conexão e tente de novo.";
         throw new ErroDeDominio("LOGIN", texto);
       }
-      return paraUsuario(data.user)!;
+      return (await paraUsuario(data.user))!;
     },
     async sair() {
       await db.auth.signOut();
     },
     aoMudar(callback) {
-      const { data } = db.auth.onAuthStateChange((_evento, sessao) => callback(paraUsuario(sessao?.user)));
-      return () => data.subscription.unsubscribe();
+      let ativo = true;
+      // O Supabase recomenda não chamar o banco dentro deste callback: adia para o próximo ciclo.
+      const { data } = db.auth.onAuthStateChange((_evento, sessao) => {
+        setTimeout(() => {
+          void paraUsuario(sessao?.user).then((u) => ativo && callback(u));
+        }, 0);
+      });
+      return () => {
+        ativo = false;
+        data.subscription.unsubscribe();
+      };
     },
   };
 }

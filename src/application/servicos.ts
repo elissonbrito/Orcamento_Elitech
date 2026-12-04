@@ -35,6 +35,14 @@ import {
   type Orcamento,
 } from "../domain/orcamento";
 import type { EventoAuditoria } from "../domain/auditoria";
+import {
+  analisarItens,
+  encontrarClienteDaLista,
+  lerListaProjeto,
+  observacoesDaLista,
+  origemDaLista,
+  quantidadesPorItem,
+} from "../domain/importacaoProjeto";
 import type { Dependencias } from "./portas";
 import { criarFila } from "./fila";
 import { CATEGORIAS_PADRAO, ITENS_PADRAO } from "../data/catalogoPadrao";
@@ -247,6 +255,63 @@ export function criarServicos(dep: Dependencias) {
       });
     },
     totais: (o: Orcamento) => calcularTotais(o.itens, o.desconto),
+
+    /**
+     * Prévia da importação da Lista para orçamento (Elitech Projetos): não grava nada.
+     * Mostra o cliente reconhecido, os itens que já estão no catálogo e os que serão criados.
+     */
+    async analisarListaProjeto(json: string, categoriaNovosId?: string) {
+      const lista = lerListaProjeto(json);
+      const categorias = await catalogo.categorias();
+      if (categorias.length === 0) throw new ErroDeDominio("CATALOGO_VAZIO", "Cadastre ao menos um tipo de serviço no catálogo.");
+      const categoriaNovos = categorias.find((c) => c.id === categoriaNovosId) ?? categorias[0];
+      const itens = analisarItens(lista, await repos.itensCatalogo.listar(), categoriaNovos);
+      const cliente = encontrarClienteDaLista(lista, await repos.clientes.listar());
+      const jaImportado = (await repos.orcamentos.listar()).find(
+        (o) => o.origemProjeto?.hash === lista.documento.hash && o.status !== "recusado",
+      );
+      return { lista, cliente, categoriaNovos, categorias, itens, jaImportado };
+    },
+
+    /**
+     * Cria um orçamento (rascunho) com os itens da lista. Itens que não existem no catálogo são
+     * criados nele com preço R$ 0, para o preço ser preenchido no editor.
+     * A mesma versão do documento não é importada duas vezes (a não ser que o orçamento anterior tenha sido recusado).
+     */
+    async importarDoProjeto(json: string, p: { clienteId?: string; categoriaNovosId?: string; titulo?: string }): Promise<Orcamento> {
+      const a = await orcamentos.analisarListaProjeto(json, p.categoriaNovosId);
+      if (a.jaImportado)
+        throw new ErroDeDominio(
+          "PROJETO_JA_IMPORTADO",
+          `Esta versão do projeto ${a.lista.projeto.numero} já virou o orçamento ${a.jaImportado.numero}. Abra esse orçamento ou gere uma nova versão no Elitech Projetos.`,
+        );
+      const clienteId = p.clienteId || a.cliente?.id;
+      if (!clienteId)
+        throw new ErroDeDominio("CLIENTE_DO_PROJETO", `Cliente “${a.lista.cliente.nome}” não encontrado no orçamento. Escolha o cliente ou cadastre-o antes.`);
+      const cliente = exigir(await repos.clientes.obter(clienteId), "CLIENTE_NAO_ENCONTRADO", "Cliente não encontrado.");
+      if (cliente.anonimizadoEm) throw new ErroDeDominio("CLIENTE_ANONIMIZADO", "Este cliente foi anonimizado e não pode receber orçamentos.");
+
+      for (const i of a.itens) {
+        if (i.novo) await repos.itensCatalogo.salvar(i.novo);
+        else if (i.catalogo && !i.catalogo.ativo) await repos.itensCatalogo.salvar({ ...i.catalogo, ativo: true });
+      }
+      const novos = new Set(a.itens.filter((i) => i.novo).map((i) => i.novo!.id)).size;
+      if (novos > 0) await auditar("catalogo.itens_do_projeto", "catalogo", a.categoriaNovos.id, `projeto=${a.lista.projeto.numero} novos=${novos}`);
+
+      const quantidades = quantidadesPorItem(a.itens);
+      const usadas = new Set([...quantidades.values()].map((q) => q.item.categoriaId));
+      const categorias = a.categorias.filter((c) => usadas.has(c.id));
+      const numero = await proximoNumero("ORC", (await repos.orcamentos.listar()).length);
+      const { condicoesPadrao } = await empresa.obter();
+      const titulo = p.titulo?.trim() || a.lista.projeto.titulo || `Projeto ${a.lista.projeto.numero}`;
+      const agora = relogio();
+      let o = novoOrcamento({ id: gerarId(), numero, clienteId, titulo, categorias, condicoes: condicoesPadrao }, agora);
+      for (const { item, quantidade } of quantidades.values()) o = definirQuantidade(o, item, quantidade, agora);
+      o = { ...o, observacoes: observacoesDaLista(a.lista), origemProjeto: origemDaLista(a.lista) };
+      await repos.orcamentos.salvar(o);
+      await auditar("orcamento.importado_do_projeto", "orcamento", o.id, `numero=${o.numero} projeto=${a.lista.projeto.numero} versao=${a.lista.documento.versao}`);
+      return o;
+    },
   };
 
   // ---------- contratos e pagamentos ----------
@@ -276,7 +341,7 @@ export function criarServicos(dep: Dependencias) {
       const assinado = await assinarContrato(await obterContrato(id), dados, relogio());
       await repos.contratos.salvar(assinado);
       await auditar("contrato.assinado", "contrato", id, `metodo=${dados.metodo}`);
-      return assinado;
+      return (await repos.contratos.obter(id)) ?? assinado; // relê para trazer o carimbo do servidor
     }),
     async pagamentos(contratoId: string): Promise<Pagamento[]> {
       return (await repos.pagamentos.listar())

@@ -1,6 +1,7 @@
 import { ErroDeDominio } from "./erros";
 import { formatarBRL, formatarPercentual, percentualDe, type Centavos } from "./dinheiro";
 import type { Categoria, ItemCatalogo, Unidade } from "./catalogo";
+import type { OrigemProjeto } from "./importacaoProjeto";
 
 export type StatusOrcamento = "rascunho" | "enviado" | "aprovado" | "recusado" | "contratado";
 
@@ -56,6 +57,8 @@ export interface Orcamento {
   criadoEm: string;
   atualizadoEm: string;
   contratoId?: string;
+  /** Preenchido quando o orçamento foi montado a partir da Lista para orçamento do Elitech Projetos. */
+  origemProjeto?: OrigemProjeto;
 }
 
 export interface Totais {

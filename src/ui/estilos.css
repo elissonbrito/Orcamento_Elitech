@@ -150,6 +150,7 @@ code { background: #eef1f8; padding: 1px 6px; border-radius: 6px; }
 .caixa-login img { width: 180px; height: auto; margin: 0 auto 4px; display: block; }
 .caixa-login h1 { text-align: center; font-size: 1.1rem; margin-bottom: 4px; }
 .erro-login { color: var(--vinho); margin: 0; font-weight: 600; }
+.alerta-projeto { color: var(--vinho); font-weight: 600; }
 .usuario-menu { display: grid; gap: 6px; padding: 12px 8px 4px; border-top: 1px solid var(--linha); margin-top: 10px; }
 .usuario-menu small { overflow-wrap: anywhere; }
 .campo-com-botao { display: flex; gap: 8px; }

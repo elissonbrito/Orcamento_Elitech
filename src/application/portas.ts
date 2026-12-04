@@ -33,10 +33,14 @@ export interface Dependencias {
   gerarId: () => string;
 }
 
+export type Papel = "dono" | "cliente";
+
 /** Porta de autenticação. Só existe quando há backend (Supabase); no modo local é `null`. */
 export interface Usuario {
   id: string;
   email: string;
+  /** Definido no banco (tabela `perfis`). `null`: usuário sem acesso liberado. */
+  papel: Papel | null;
 }
 
 export interface Autenticacao {

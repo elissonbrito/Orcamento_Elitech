@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { servicos } from "../../composition";
 import type { Categoria, ItemCatalogo } from "../../domain/catalogo";
 import { formatarBRL, formatarPercentual } from "../../domain/dinheiro";
@@ -70,7 +70,132 @@ function NovoOrcamento() {
       <button className="btn btn-principal btn-grande" disabled={!clienteId || escolhidas.length === 0} onClick={criar}>
         Montar orçamento →
       </button>
+      <ImportarProjeto />
     </>
+  );
+}
+
+// ---------- importar a Lista para orçamento do Elitech Projetos ----------
+
+type Analise = Awaited<ReturnType<typeof servicos.orcamentos.analisarListaProjeto>>;
+
+function ImportarProjeto() {
+  const executar = useExecutar();
+  const arquivo = useRef<HTMLInputElement>(null);
+  const [json, setJson] = useState("");
+  const [analise, setAnalise] = useState<Analise>();
+  const [clienteId, setClienteId] = useState("");
+  const [categoriaId, setCategoriaId] = useState("");
+  const [titulo, setTitulo] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const { dados: clientes } = useCarregar(async () => (await servicos.clientes.listar()).filter((c) => !c.anonimizadoEm), []);
+
+  // Refaz a prévia quando muda o tipo de serviço dos itens novos.
+  useEffect(() => {
+    if (!json) return;
+    let ativo = true;
+    void executar(() => servicos.orcamentos.analisarListaProjeto(json, categoriaId || undefined)).then((a) => {
+      if (!ativo) return;
+      setAnalise(a);
+      if (!a) setJson("");
+    });
+    return () => { ativo = false; };
+  }, [json, categoriaId, executar]);
+
+  const abrir = async (f: File | undefined) => {
+    if (arquivo.current) arquivo.current.value = "";
+    if (!f) return;
+    const texto = await f.text();
+    const a = await executar(() => servicos.orcamentos.analisarListaProjeto(texto));
+    if (!a) return;
+    setClienteId(a.cliente?.id ?? "");
+    setCategoriaId(a.categoriaNovos.id);
+    setTitulo(a.lista.projeto.titulo || `Projeto ${a.lista.projeto.numero}`);
+    setAnalise(a);
+    setJson(texto);
+  };
+
+  const gerar = async () => {
+    setOcupado(true);
+    const o = await executar(
+      () => servicos.orcamentos.importarDoProjeto(json, { clienteId, categoriaNovosId: categoriaId, titulo }),
+      "Orçamento criado a partir do projeto. Preencha os preços dos itens novos.",
+    );
+    setOcupado(false);
+    if (o) irPara(`/orcamento/${o.id}`);
+  };
+
+  const novos = analise?.itens.filter((i) => i.novo) ?? [];
+  const { lista } = analise ?? {};
+
+  return (
+    <Cartao titulo="Ou importe do Elitech Projetos">
+      <p>
+        Use o arquivo <b>Lista para orçamento (JSON)</b> exportado no projeto. Os itens entram com as quantidades do
+        levantamento; os que ainda não estão no catálogo são criados nele <b>sem preço</b>, para você preencher.
+      </p>
+      <div className="acoes">
+        <button className="btn btn-leve" onClick={() => arquivo.current?.click()}>Escolher arquivo do projeto…</button>
+        <input ref={arquivo} type="file" accept="application/json,.json" hidden onChange={(e) => abrir(e.target.files?.[0])} />
+        {analise && <button className="btn btn-leve" onClick={() => { setAnalise(undefined); setJson(""); }}>Cancelar</button>}
+      </div>
+
+      {analise && lista && (
+        <>
+          <h3>Projeto {lista.projeto.numero}{lista.projeto.titulo ? ` · ${lista.projeto.titulo}` : ""}</h3>
+          <p><small>
+            Documento versão {lista.documento.versao}
+            {lista.documento.emitidoEm ? `, emitido em ${new Date(lista.documento.emitidoEm).toLocaleDateString("pt-BR")}` : ""}
+            {lista.local.nome ? ` · Local: ${lista.local.nome}` : ""} · código {lista.documento.hash.slice(0, 12)}
+          </small></p>
+          {analise.jaImportado && (
+            <p className="alerta-projeto">
+              Esta versão já virou o orçamento <a href={`#/orcamento/${analise.jaImportado.id}`}>{analise.jaImportado.numero}</a>.
+              Para um orçamento novo, gere outra versão do documento no Elitech Projetos.
+            </p>
+          )}
+
+          <Campo
+            rotulo="Cliente"
+            dica={analise.cliente
+              ? "Reconhecido pelo vínculo ou pelo CNPJ do projeto."
+              : `No projeto: “${lista.cliente.nome}”${lista.cliente.cnpj ? ` (CNPJ ${lista.cliente.cnpj})` : ""}. Não encontrado aqui: escolha ou cadastre em Clientes.`}
+          >
+            <select value={clienteId} onChange={(e) => setClienteId(e.target.value)}>
+              <option value="">Selecione o cliente…</option>
+              {(clientes ?? []).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+            </select>
+          </Campo>
+          <Campo rotulo="Título do orçamento">
+            <input value={titulo} onChange={(e) => setTitulo(e.target.value)} />
+          </Campo>
+          {novos.length > 0 && (
+            <Campo rotulo="Tipo de serviço dos itens novos" dica="Itens que já estão no catálogo ficam no tipo de serviço deles.">
+              <select value={categoriaId} onChange={(e) => setCategoriaId(e.target.value)}>
+                {analise.categorias.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+              </select>
+            </Campo>
+          )}
+
+          <ul className="lista">
+            {analise.itens.map((a, n) => (
+              <li key={n} className="linha-lista">
+                <span>
+                  <strong>{a.item.quantidade} {a.item.unidade}</strong> · {(a.catalogo ?? a.novo)!.nome}
+                  <small>
+                    {a.catalogo ? `No catálogo: ${formatarBRL(a.catalogo.precoMaterial + a.catalogo.precoMaoDeObra)} por ${a.catalogo.unidade}` : "Novo no catálogo, sem preço"}
+                    {a.avisos.length > 0 && ` · Atenção: ${a.avisos.join("; ")}`}
+                  </small>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <button className="btn btn-principal btn-grande" disabled={ocupado || !clienteId || !!analise.jaImportado} onClick={gerar}>
+            Gerar orçamento do projeto ({analise.itens.length} itens{novos.length ? `, ${new Set(novos.map((i) => i.novo!.id)).size} novos` : ""}) →
+          </button>
+        </>
+      )}
+    </Cartao>
   );
 }
 

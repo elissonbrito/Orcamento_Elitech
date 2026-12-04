@@ -42,7 +42,27 @@ export function App() {
   if (!autenticacao) return <Sistema usuario={null} />;
   if (usuario === undefined) return <p className="conteudo">Carregando…</p>;
   if (usuario === null) return <Login autenticacao={autenticacao} />;
+  if (usuario.papel !== "dono") return <SemAcesso usuario={usuario} />;
   return <Sistema usuario={usuario} key={usuario.id} />;
+}
+
+/** Cliente (portal ainda não liberado) ou usuário sem papel definido: não carrega nada do sistema. */
+function SemAcesso({ usuario }: { usuario: Usuario }) {
+  return (
+    <main className="tela-login">
+      <div className="cartao caixa-login">
+        <img src={logo} alt="Elitech" />
+        <h1>{usuario.papel === "cliente" ? "Área do cliente" : "Acesso não liberado"}</h1>
+        <p>
+          {usuario.papel === "cliente"
+            ? "Em breve você poderá ver e aprovar seus orçamentos e contratos por aqui."
+            : "Seu usuário ainda não tem acesso a este sistema. Fale com a Elitech."}
+        </p>
+        <small>{usuario.email}</small>
+        <button className="btn btn-leve" onClick={() => autenticacao?.sair()}>Sair</button>
+      </div>
+    </main>
+  );
 }
 
 function Sistema({ usuario }: { usuario: Usuario | null }) {

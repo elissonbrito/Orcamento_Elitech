@@ -118,6 +118,15 @@ export function PaginaContrato({ id }: { id: string }) {
           <Cartao titulo="Assinatura">
             <p>Assinado por <b>{contrato.assinatura.signatarioNome}</b> ({formatarDocumento(contrato.assinatura.signatarioDocumento)}) em {dataHoraBR(contrato.assinatura.assinadoEm)}.</p>
             {contrato.assinatura.imagemPng && <img className="assinatura-img" src={contrato.assinatura.imagemPng} alt="Assinatura do contratante" />}
+            {contrato.carimboServidor ? (
+              <p><small>
+                Registrado pelo servidor em {dataHoraBR(contrato.carimboServidor.assinadoNoServidorEm)}
+                {contrato.carimboServidor.ip ? ` · IP ${contrato.carimboServidor.ip}` : ""}
+                {" "}· código de verificação {contrato.carimboServidor.hashDocumento.slice(0, 16)}…
+              </small></p>
+            ) : (
+              <p><small>Sem carimbo do servidor (assinado antes desta versão, no modo local ou restaurado de backup).</small></p>
+            )}
           </Cartao>
           <Pagamentos id={contrato.id} />
         </>
